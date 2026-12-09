@@ -207,6 +207,17 @@ export function Converter() {
   );
 }
 
+/** Write to the clipboard; on refusal tell the user instead of failing silently. */
+async function writeClipboard(text: string): Promise<boolean> {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    toast.error("클립보드에 복사하지 못했습니다", { description: "브라우저가 클립보드 접근을 막았습니다. 다시 시도해 주세요." });
+    return false;
+  }
+}
+
 function LoadingDocument() {
   return (
     <div aria-busy="true" aria-label="변환 중" className="flex flex-col">
@@ -240,7 +251,7 @@ function ResultDocument({ page, prompt, choice, onChoice, customText, onCustomTe
   const chosenLabel = CHOICES.find((c) => c.value === choice)?.label;
 
   async function copy() {
-    await navigator.clipboard.writeText(composeWithPrompt(page.markdown, prompt));
+    if (!(await writeClipboard(composeWithPrompt(page.markdown, prompt)))) return;
     setCopied(true);
     setTimeout(() => setCopied(false), 1800);
     toast.success(prompt ? "프롬프트와 함께 복사했습니다" : "Markdown을 복사했습니다", {
@@ -264,9 +275,9 @@ function ResultDocument({ page, prompt, choice, onChoice, customText, onCustomTe
   async function openIn(target: LlmTarget) {
     const text = composeWithPrompt(page.markdown, prompt);
     const plan = planLlmOpen(target, text);
-    if (plan.mode === "clipboard") await navigator.clipboard.writeText(text);
+    const copied = plan.mode === "clipboard" && (await writeClipboard(text));
     window.open(plan.url, "_blank", "noopener");
-    if (plan.mode === "clipboard") {
+    if (copied) {
       toast("글이 길어서 클립보드에 복사했습니다", {
         icon: <ClipboardIcon className="size-4" />,
         description: `${TARGET_NAMES[target]} 새 대화에서 Ctrl/⌘+V로 붙여넣어 이어가세요.`,
