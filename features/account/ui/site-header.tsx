@@ -14,6 +14,9 @@ export async function SiteHeader() {
     <header className="mx-auto flex w-full max-w-170 items-center justify-end gap-1 px-5 pt-4">
       {signedIn ? (
         <>
+          <Button variant="ghost" size="sm" nativeButton={false} render={<Link href="/saved" />}>
+            저장한 글
+          </Button>
           <Button variant="ghost" size="sm" nativeButton={false} render={<Link href="/settings" />}>
             설정
           </Button>

@@ -1,60 +1,23 @@
 "use client";
 
-import {
-  ArrowRightIcon,
-  ChevronDownIcon,
-  ChevronRightIcon,
-  ClipboardIcon,
-  CopyIcon,
-  DownloadIcon,
-  GlobeIcon,
-  Loader2Icon,
-  MessageCircleIcon,
-  PlusIcon,
-  SparklesIcon,
-  CircleAlertIcon,
-  UserIcon,
-  XIcon,
-  ArrowUpRightIcon,
-} from "lucide-react";
-import { type FormEvent, useRef, useState } from "react";
-import { toast } from "sonner";
+import { ArrowRightIcon, CircleAlertIcon, Loader2Icon, XIcon } from "lucide-react";
+import { type FormEvent, type ReactNode, useRef, useState } from "react";
 
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuGroup,
-  DropdownMenuItem,
-  DropdownMenuLabel,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
-import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 
 import type { ConvertedPage, ConvertFailure } from "../extract";
-import {
-  composeWithPrompt,
-  type LlmTarget,
-  markdownFilename,
-  planLlmOpen,
-  PROMPT_PRESETS,
-  type PromptChoice,
-  resolvePrompt,
-} from "../handoff";
 import { normalizeUrl } from "../url";
-import { MarkdownView } from "./markdown-view";
+import { ResultDocument } from "./result-document";
 
 type ViewState =
   | { kind: "idle" }
   | { kind: "invalid" }
   | { kind: "loading" }
   | { kind: "failed"; reason: ConvertFailure }
-  | { kind: "result"; page: ConvertedPage };
+  | { kind: "result"; page: ConvertedPage; url: string };
 
 const FAILURES: Record<ConvertFailure, { title: string; description: string }> = {
   unreachable: {
@@ -75,32 +38,20 @@ const FAILURES: Record<ConvertFailure, { title: string; description: string }> =
   },
 };
 
-const CHOICES: { value: PromptChoice; label: string }[] = [
-  { value: "none", label: "없음" },
-  ...Object.entries(PROMPT_PRESETS).map(([value, preset]) => ({ value: value as PromptChoice, label: preset.label })),
-  { value: "custom", label: "직접 입력" },
-];
+export type ConverterResult = { page: ConvertedPage; url: string };
 
-const TARGET_NAMES: Record<LlmTarget, string> = { chatgpt: "ChatGPT", claude: "Claude" };
+type ConverterProps = {
+  /** Extra actions for the result, such as saving it. The converter does not know what they do. */
+  renderActions?: (result: ConverterResult) => ReactNode;
+};
 
-export function Converter() {
+export function Converter({ renderActions }: ConverterProps) {
   const [input, setInput] = useState("");
   const [view, setView] = useState<ViewState>({ kind: "idle" });
-  const [choice, setChoice] = useState<PromptChoice>("none");
-  const [customText, setCustomText] = useState("");
-  const [promptOpen, setPromptOpen] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
   const request = useRef(0);
 
   const loading = view.kind === "loading";
-  const prompt = resolvePrompt(choice, customText);
-
-  function resetPrompt() {
-    setChoice("none");
-    setCustomText("");
-    setPromptOpen(false);
-  }
-
   async function onSubmit(event: FormEvent) {
     event.preventDefault();
     const url = normalizeUrl(input);
@@ -109,7 +60,6 @@ export function Converter() {
       return;
     }
     setInput(url);
-    resetPrompt();
     setView({ kind: "loading" });
     const id = ++request.current;
 
@@ -123,7 +73,7 @@ export function Converter() {
       const data = (await response.json()) as
         | { ok: true; page: ConvertedPage }
         | { ok: false; reason: ConvertFailure | "invalid-url" };
-      if (data.ok) next = { kind: "result", page: data.page };
+      if (data.ok) next = { kind: "result", page: data.page, url };
       else if (data.reason === "invalid-url") next = { kind: "invalid" };
       else next = { kind: "failed", reason: data.reason };
     } catch {
@@ -136,7 +86,6 @@ export function Converter() {
     request.current++;
     setInput("");
     setView({ kind: "idle" });
-    resetPrompt();
     inputRef.current?.focus();
   }
 
@@ -193,29 +142,14 @@ export function Converter() {
 
       {view.kind === "result" && (
         <ResultDocument
+          // A new conversion is a new document, so the prompt choice starts over.
+          key={view.url}
           page={view.page}
-          prompt={prompt}
-          choice={choice}
-          onChoice={setChoice}
-          customText={customText}
-          onCustomText={setCustomText}
-          promptOpen={promptOpen}
-          onPromptOpen={setPromptOpen}
+          actions={renderActions?.({ page: view.page, url: view.url })}
         />
       )}
     </div>
   );
-}
-
-/** Write to the clipboard; on refusal tell the user instead of failing silently. */
-async function writeClipboard(text: string): Promise<boolean> {
-  try {
-    await navigator.clipboard.writeText(text);
-    return true;
-  } catch {
-    toast.error("클립보드에 복사하지 못했습니다", { description: "브라우저가 클립보드 접근을 막았습니다. 다시 시도해 주세요." });
-    return false;
-  }
 }
 
 function LoadingDocument() {
@@ -232,173 +166,5 @@ function LoadingDocument() {
         <Skeleton className="h-3.5 w-[58%]" />
       </div>
     </div>
-  );
-}
-
-type ResultProps = {
-  page: ConvertedPage;
-  prompt: string;
-  choice: PromptChoice;
-  onChoice: (choice: PromptChoice) => void;
-  customText: string;
-  onCustomText: (text: string) => void;
-  promptOpen: boolean;
-  onPromptOpen: (open: boolean) => void;
-};
-
-function ResultDocument({ page, prompt, choice, onChoice, customText, onCustomText, promptOpen, onPromptOpen }: ResultProps) {
-  const [copied, setCopied] = useState(false);
-  const chosenLabel = CHOICES.find((c) => c.value === choice)?.label;
-
-  async function copy() {
-    if (!(await writeClipboard(composeWithPrompt(page.markdown, prompt)))) return;
-    setCopied(true);
-    setTimeout(() => setCopied(false), 1800);
-    toast.success(prompt ? "프롬프트와 함께 복사했습니다" : "Markdown을 복사했습니다", {
-      description: prompt
-        ? `"${prompt}" + 본문 ${page.markdown.length.toLocaleString("ko-KR")}자`
-        : `${page.markdown.length.toLocaleString("ko-KR")}자`,
-    });
-  }
-
-  function download() {
-    const filename = markdownFilename(page.title, page.host);
-    const href = URL.createObjectURL(new Blob([page.markdown], { type: "text/markdown;charset=utf-8" }));
-    const link = document.createElement("a");
-    link.href = href;
-    link.download = filename;
-    link.click();
-    setTimeout(() => URL.revokeObjectURL(href), 1000);
-    toast.success("파일을 내려받았습니다", { description: filename });
-  }
-
-  async function openIn(target: LlmTarget) {
-    const text = composeWithPrompt(page.markdown, prompt);
-    const plan = planLlmOpen(target, text);
-    const copied = plan.mode === "clipboard" && (await writeClipboard(text));
-    window.open(plan.url, "_blank", "noopener");
-    if (copied) {
-      toast("글이 길어서 클립보드에 복사했습니다", {
-        icon: <ClipboardIcon className="size-4" />,
-        description: `${TARGET_NAMES[target]} 새 대화에서 Ctrl/⌘+V로 붙여넣어 이어가세요.`,
-        duration: 7000,
-      });
-    }
-  }
-
-  return (
-    <article className="flex flex-col">
-      <header className="flex flex-col gap-2.5 border-y border-border pt-5.5 pb-4.5">
-        <h2 className="text-[1.375rem] leading-snug font-bold tracking-tight text-pretty">{page.title}</h2>
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <p className="flex flex-wrap gap-x-3 gap-y-1 text-[13px] text-muted-foreground">
-            {page.author && (
-              <span className="inline-flex items-center gap-1">
-                <UserIcon className="size-3.5" />
-                {page.author}
-              </span>
-            )}
-            <span className="inline-flex items-center gap-1">
-              <GlobeIcon className="size-3.5" />
-              {page.host}
-            </span>
-          </p>
-          <div className="ml-auto inline-flex" data-slot="button-group">
-            <Button variant="outline" size="sm" className="rounded-r-none" onClick={copy}>
-              {copied ? <SparklesIcon /> : <CopyIcon />}
-              {copied ? "복사됨" : "복사하기"}
-            </Button>
-            <DropdownMenu>
-              <DropdownMenuTrigger
-                render={<Button variant="outline" size="icon-sm" className="-ml-px rounded-l-none" aria-label="다른 내보내기" />}
-              >
-                <ChevronDownIcon />
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" className="w-56">
-                <DropdownMenuItem onClick={download}>
-                  <DownloadIcon />
-                  .md 파일 다운로드
-                </DropdownMenuItem>
-                <DropdownMenuSeparator />
-                <DropdownMenuGroup>
-                  <DropdownMenuLabel>
-                    {prompt ? (
-                      <>
-                        프롬프트: <span className="font-medium text-foreground">{prompt}</span>
-                      </>
-                    ) : (
-                      "프롬프트 없이 열기"
-                    )}
-                  </DropdownMenuLabel>
-                  {(["chatgpt", "claude"] as const).map((target) => (
-                    <DropdownMenuItem key={target} onClick={() => openIn(target)}>
-                      <MessageCircleIcon />
-                      {TARGET_NAMES[target]}로 열기
-                      <ArrowUpRightIcon className="ml-auto" />
-                    </DropdownMenuItem>
-                  ))}
-                </DropdownMenuGroup>
-              </DropdownMenuContent>
-            </DropdownMenu>
-          </div>
-        </div>
-
-        <Collapsible open={promptOpen} onOpenChange={onPromptOpen} className="flex flex-col gap-2.5">
-          <CollapsibleTrigger
-            render={<Button variant="ghost" size="sm" className="-ml-2 self-start font-normal text-muted-foreground" />}
-          >
-            {promptOpen || choice === "none" ? <PlusIcon /> : <SparklesIcon />}
-            {promptOpen || choice === "none" ? (
-              "프롬프트 추가하기"
-            ) : (
-              <>
-                프롬프트: <span className="font-medium text-foreground">{chosenLabel}</span>
-              </>
-            )}
-            <ChevronRightIcon className={promptOpen ? "rotate-90 transition-transform" : "transition-transform"} />
-          </CollapsibleTrigger>
-          <CollapsibleContent className="flex flex-col gap-2">
-            <ToggleGroup
-              aria-label="프롬프트"
-              variant="outline"
-              size="sm"
-              className="flex-wrap"
-              value={[choice]}
-              onValueChange={(values) => {
-                const next = values[0] as PromptChoice | undefined;
-                if (next) onChoice(next);
-              }}
-            >
-              {CHOICES.map((c) => (
-                <ToggleGroupItem
-                  key={c.value}
-                  value={c.value}
-                  className="rounded-full px-3 aria-pressed:border-primary aria-pressed:bg-primary aria-pressed:text-primary-foreground"
-                >
-                  {c.label}
-                </ToggleGroupItem>
-              ))}
-            </ToggleGroup>
-            {choice === "custom" && (
-              <Input
-                autoFocus
-                aria-label="직접 입력한 프롬프트"
-                placeholder="예: 핵심 주장 세 가지와 반론을 정리해줘"
-                value={customText}
-                onChange={(e) => onCustomText(e.target.value)}
-                className="max-w-[520px]"
-              />
-            )}
-            <p className="text-xs text-muted-foreground">
-              복사하기와 ChatGPT·Claude로 열기에서 본문 앞에 붙습니다. .md 파일에는 붙지 않습니다.
-            </p>
-          </CollapsibleContent>
-        </Collapsible>
-      </header>
-
-      <div className="pt-6.5 pb-8">
-        <MarkdownView markdown={page.markdown} />
-      </div>
-    </article>
   );
 }
