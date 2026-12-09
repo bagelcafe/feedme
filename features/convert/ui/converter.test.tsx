@@ -165,6 +165,22 @@ describe("Converter: ChatGPT·Claude로 연다", () => {
     expect(open).toHaveBeenCalledWith("https://claude.ai/new", "_blank", "noopener");
   });
 
+  test("클립보드 쓰기가 막혀도 새 대화는 열고, 붙여넣지 못했다고 알린다", async () => {
+    mockConvertApi({ ok: true, page: { ...PAGE, markdown: "가".repeat(3000) } });
+    const open = vi.fn();
+    vi.stubGlobal("open", open);
+    const user = userEvent.setup();
+    render(<Converter />);
+    await convert(user, "https://a.example.com/p");
+    await screen.findByRole("heading", { level: 2, name: PAGE.title });
+    vi.spyOn(navigator.clipboard, "writeText").mockRejectedValue(new DOMException("denied", "NotAllowedError"));
+
+    await user.click(screen.getByRole("button", { name: "다른 내보내기" }));
+    await user.click(await screen.findByRole("menuitem", { name: /Claude로 열기/ }));
+
+    await waitFor(() => expect(open).toHaveBeenCalledWith("https://claude.ai/new", "_blank", "noopener"));
+  });
+
   test("짧은 글은 프롬프트와 본문을 채운 주소로 연다", async () => {
     mockConvertApi({ ok: true, page: PAGE });
     const open = vi.fn();
