@@ -1,4 +1,4 @@
-import { Converter } from "@/features/convert/ui/converter";
+import { HomeConverter } from "./home-converter";
 
 export default function Home() {
   return (
@@ -9,7 +9,7 @@ export default function Home() {
           <p className="mt-2 text-[15px] text-muted-foreground">어떤 URL이든, Markdown으로.</p>
         </div>
       </header>
-      <Converter />
+      <HomeConverter />
     </div>
   );
 }
