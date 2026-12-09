@@ -4,6 +4,7 @@ import "./globals.css";
 import { ThemeProvider } from "next-themes";
 
 import { Toaster } from "@/components/ui/sonner";
+import { SiteHeader } from "@/features/account/ui/site-header";
 import { cn } from "@/lib/utils";
 
 const inter = Inter({subsets:['latin'],variable:'--font-sans'});
@@ -32,7 +33,8 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
     >
       <body className="min-h-full flex flex-col">
         <ThemeProvider attribute="class" defaultTheme="system" enableSystem disableTransitionOnChange>
-          <main className="mx-auto w-full max-w-170 flex-1 px-5 pt-10 pb-16">{children}</main>
+          <SiteHeader />
+          <main className="mx-auto w-full max-w-170 flex-1 px-5 pt-6 pb-16">{children}</main>
           <Toaster position="bottom-center" />
         </ThemeProvider>
       </body>

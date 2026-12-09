@@ -1,0 +1,18 @@
+{
+  "$schema": "https://supabase.com/schemas/config/v1.json",
+  "project_id": "feedme",
+
+  // Only the settings this app depends on are declared here. Everything else on the
+  // hosted project is left as is by `supabase config push`.
+  "auth": {
+    "site_url": "http://localhost:3000",
+    "additional_redirect_urls": [
+      "http://localhost:3000/**",
+      "https://feedme-rho.vercel.app/**"
+    ],
+    "email": {
+      // Course setup: sign-up signs the user straight in, no confirmation mail.
+      "enable_confirmations": false
+    }
+  }
+}
